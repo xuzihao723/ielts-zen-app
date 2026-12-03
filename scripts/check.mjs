@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { transform } from 'esbuild';
 
 for (const name of ['README.md', 'README.zh-CN.md']) {
@@ -8,9 +8,10 @@ for (const name of ['README.md', 'README.zh-CN.md']) {
     if (target && !/^(https?:|mailto:)/.test(target)) await readFile(new URL(`../${target}`, import.meta.url));
   }
 }
-for (const path of ['index.html', 'app.jsx', 'assets/app.js']) {
+const components = (await readdir(new URL('../', import.meta.url))).filter(path => path.endsWith('.jsx'));
+for (const path of ['index.html', ...components, 'study-plan.js', 'assets/app.js']) {
   const source = await readFile(new URL('../' + path, import.meta.url), 'utf8');
-  if (path === 'app.jsx') await transform(source, { loader: 'jsx', sourcefile: path });
+  if (path.endsWith('.jsx')) await transform(source, { loader: 'jsx', sourcefile: path });
   if (/AIza[\w-]{20,}|keyPart[12]|GEMINI_API_KEY/.test(source)) {
     throw new Error(path + ' contains a key or legacy key configuration');
   }

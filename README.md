@@ -43,12 +43,12 @@ IELTS Zen brings study tasks, notes and focus tools into a compact, mobile-frien
 
 This is a study organizer, not an official IELTS service or an automated band-score assessment tool.
 
-![IELTS Zen dashboard](docs/images/dashboard.jpg)
+![Today's first pending task and weekly progress side by side on desktop](docs/images/dashboard.jpg)
 
 <details>
 <summary>See the weekly planner</summary>
 
-![Weekly planner with task notes and daily reflections](docs/images/planner.jpg)
+![Thursday on mobile with task actions, a saved note and a daily reflection](docs/images/planner.jpg)
 
 </details>
 
@@ -56,10 +56,10 @@ This is a study organizer, not an official IELTS service or an automated band-sc
 
 | Tool | What you can do |
 | --- | --- |
-| Dashboard | Track weekly completion, recorded study streak and your own exam date. |
-| Weekly planner | Cycle tasks through pending → completed → skipped → pending. |
-| Notes and reflection | Save learning difficulties, daily moods and additional study notes. |
-| Focus timer | Start, pause and reset 25-minute focus or 5-minute break sessions. Deadline-based timing catches up after background-tab throttling. |
+| Today | See the first pending practice for your local day, its estimated time and a shortcut to its place in the plan. Check weekly progress, your streak and the exam countdown alongside it on desktop. |
+| Weekly planner | Complete or skip a pending task directly. Undo either action to return the task to your list. |
+| Notes and reflection | Save a difficulty on a task or write a daily reflection. The note editor supports keyboard navigation and keeps Save within reach while you scroll through advice. |
+| Focus timer | Start, pause or reset a 25-minute focus session or a 5-minute break. Background animation pauses during timing. When the timer ends, start the next session with one click. |
 | Ambient sound | Select rain, café or white noise when external audio is reachable. |
 | Sketchpad | Draw with mouse or touch, clear the canvas and download a PNG. Drawings survive tab and theme changes during the current page session. |
 | Local persistence | Keep progress, theme and exam date across reloads; export current progress and local weekly archives as JSON. |
@@ -139,12 +139,12 @@ The included server binds to `127.0.0.1` for personal local use. A public AI ser
 
 ## Usage
 
-1. Set your exam date on the dashboard. Unset dates show `—`; past dates show zero days remaining.
-2. Click a task box in the planner to change its status. Only completed tasks count toward progress.
-3. Add a difficulty note and save. A configured AI tutor can offer suggestions before saving.
-4. Expand a daily reflection panel to select a mood and write extra notes. Extra notes save locally as you type and sync on blur.
-5. Choose focus or break mode and start the timer. Sessions stop at zero; switching modes resets the timer. Breaks do not start automatically.
-6. Export a sketch as PNG before closing the page. Use **导出备份** in the status bar to download a JSON learning backup.
+1. On **今日**, choose **开始练习** to jump to today's first pending task. The weekly progress card links to each day's plan and lets you set your exam date.
+2. Choose **完成任务** to count a task toward weekly progress and record a check-in for the day. **跳过** skips it without recording a check-in. Both actions can be undone.
+3. Open a task's note and type your difficulty. If an AI tutor is configured, you can request advice before saving. Save or press Esc to return focus to the task's note button.
+4. Once every task for today is completed or skipped, **今日复盘** opens today's reflection. You can also open a reflection in the planner to choose a mood and write notes. Notes save locally as you type and sync on blur when cloud storage is connected.
+5. On **专注**, start a session. At zero, choose **开始休息 5 分钟** or **开始专注 25 分钟** when you're ready.
+6. On **手绘**, download your drawing as a PNG before closing the page. The **导出备份** button in the page header downloads a JSON backup of your learning data.
 
 ## Deployment
 
@@ -159,6 +159,8 @@ After editing the frontend, run `npm ci` and `npm run build`. Commit the updated
 | File | Responsibility |
 | --- | --- |
 | [app.jsx](app.jsx) / [index.html](index.html) | React UI and the static page that loads the compiled app. |
+| [study-plan.js](study-plan.js) | The seven-day task list and estimated practice times shared by Today and the planner. |
+| [dashboard.jsx](dashboard.jsx) / [weekly-plan.jsx](weekly-plan.jsx) / [note-dialog.jsx](note-dialog.jsx) | Today's practice, the weekly planner and the task note editor. |
 | [firebase-client.js](firebase-client.js) | Load optional Firebase modules and establish the anonymous session. |
 | [zen-core.js](zen-core.js) | Local calendar dates, weekly rollover, streaks and deadline calculations. |
 | [config.js](config.js) | Public cloud and AI endpoint configuration. |
@@ -179,9 +181,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-CI rebuilds the browser assets and checks for changes, validates local README links and rejects legacy browser key configuration. Browser tests cover concurrent tabs and local operation with third-party scripts blocked. Tests cover calendar boundaries, archival, streaks, countdowns, background timing, static file restrictions, proxy validation, provider failures and request limits. CI runs tests in Shanghai and New York time zones.
+CI rebuilds the browser assets and checks for changes, validates local README links and rejects legacy browser key configuration. Browser tests cover concurrent tabs, blocked external scripts, the daily practice flow, keyboard navigation in notes and the focus-to-break transition. Unit and server tests cover calendar boundaries, archival, streaks, countdowns, background timing, static file restrictions, proxy validation, provider failures and request limits. CI runs tests in Shanghai and New York time zones.
 
-Also verify typing without losing focus, reload persistence, task cycling, timer pause/reset, sketch retention, theme switching and mobile layout for UI changes. Live Firebase/Gemini calls require your own services; tests use a fake provider and do not validate external credentials.
+When changing the interface, also check that saved work survives a reload, drawings survive navigation, and both themes remain readable on a phone. Tests use simulated providers. Live Firebase or Gemini calls require your own services.
 
 ## Limitations and roadmap
 

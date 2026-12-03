@@ -22,10 +22,11 @@ await build({
   legalComments: 'eof',
 });
 
+const cssPath = join(root, 'styles.css');
 const css = await postcss([tailwindcss({
   darkMode: 'class',
-  content: [join(root, 'index.html'), join(root, 'app.jsx')],
-})]).process('@tailwind base;\n@tailwind components;\n@tailwind utilities;', { from: undefined });
+  content: ['index.html', '*.jsx', 'study-plan.js'].map(path => join(root, path).replaceAll('\\', '/')),
+})]).process(await readFile(cssPath, 'utf8'), { from: cssPath });
 const stylesheet = await transform(css.css, { loader: 'css', minify: true, target });
 await writeFile(join(assets, 'app.css'), stylesheet.code);
 
