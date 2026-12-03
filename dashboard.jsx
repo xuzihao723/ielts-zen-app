@@ -1,7 +1,8 @@
 import React from 'react';
-import { ArrowRight, CalendarDays, Check, Clock, Flame, NotebookPen } from 'lucide-react';
+import { Archive, ArrowRight, CalendarDays, Check, Clock, Flame, NotebookPen } from 'lucide-react';
 import { daysUntil } from './zen-core.js';
 import { TOTAL_TASKS, WEEK_TASKS } from './study-plan.js';
+import { PRACTICE_CARDS } from './practice-content.js';
 
 function weekRange(today) {
   const monday = new Date(today);
@@ -12,8 +13,8 @@ function weekRange(today) {
   return short(monday) + ' – ' + short(sunday);
 }
 
-export default function Dashboard({ today, day, taskStatus, streak, examDate, onExamDate, onTask, onDay, onReview }) {
-  const pending = day.tasks.filter(task => !taskStatus[task.id]);
+export default function Dashboard({ today, day, taskStatus, streak, examDate, due, onExamDate, onTask, onDay, onReview, onPractice, onRecords }) {
+  const pending = day.tasks.filter(task => !['completed', 'skipped'].includes(taskStatus[task.id]));
   const [next, ...later] = pending;
   const count = (tasks, state) => tasks.filter(task => taskStatus[task.id] === state).length;
   const doneToday = count(day.tasks, 'completed');
@@ -69,6 +70,15 @@ export default function Dashboard({ today, day, taskStatus, streak, examDate, on
               </ul>
             </div>
           )}
+          <section className="review-due" aria-labelledby="due-heading">
+            <h2 id="due-heading">待复习 <small>{due.length} 项</small></h2>
+            {due.length ? <ul>{due.map(attempt => (
+              <li key={attempt.cardId}>
+                <div><strong>{attempt.title}</strong><p>{attempt.error || attempt.taskType}</p><small>{attempt.reviewDate} 到期</small></div>
+                <button id={'due-' + attempt.cardId} onClick={event => onPractice(attempt.cardId, event.currentTarget.id)}>重练<ArrowRight size={15} aria-hidden="true" /></button>
+              </li>
+            ))}</ul> : <p>暂无到期练习</p>}
+          </section>
         </section>
 
         <section className="week-summary" aria-labelledby="week-heading">
@@ -101,8 +111,20 @@ export default function Dashboard({ today, day, taskStatus, streak, examDate, on
             <div><label htmlFor="exam-date">考试日期</label><input id="exam-date" type="date" value={examDate} onChange={event => onExamDate(event.target.value)} /></div>
             {daysLeft !== null && <strong>{daysLeft > 0 ? <>{daysLeft} <small>天后</small></> : <small>考试日已到</small>}</strong>}
           </div>
+          <button id="records-entry" className="records-entry" onClick={onRecords}><Archive size={17} aria-hidden="true" />学习记录与周报<ArrowRight size={15} aria-hidden="true" /></button>
         </section>
       </div>
+      <section className="practice-library" aria-labelledby="library-heading">
+        <h2 id="library-heading">学术类专项练习</h2>
+        <div className="library-grid">
+          {PRACTICE_CARDS.map(card => (
+            <button key={card.id} id={'open-' + card.id} onClick={event => onPractice(card.id, event.currentTarget.id)}>
+              <span className="library-meta"><strong>{card.skill}</strong><span>{card.minutes} 分钟</span></span>
+              <span className="library-title">{card.title}<ArrowRight size={17} aria-hidden="true" /></span>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

@@ -58,11 +58,14 @@ This is a study organizer, not an official IELTS service or an automated band-sc
 | --- | --- |
 | Today | See the first pending practice for your local day, its estimated time and a shortcut to its place in the plan. Check weekly progress, your streak and the exam countdown alongside it on desktop. |
 | Weekly planner | Complete or skip a pending task directly. Undo either action to return the task to your list. |
+| Academic practice | Work through listening multiple choice, reading True/False/Not Given, a Writing Task 1 overview or a Speaking Part 2 talk. Save answers, corrections and a review date. |
+| Learning records and weekly report | Browse check-ins, notes, reflections and individual attempts by week. Reports group practice by skill, task type and scope and label the source of writing and speaking feedback. |
 | Notes and reflection | Save a difficulty on a task or write a daily reflection. The note editor supports keyboard navigation and keeps Save within reach while you scroll through advice. |
 | Focus timer | Start, pause or reset a 25-minute focus session or a 5-minute break. Background animation pauses during timing. When the timer ends, start the next session with one click. |
 | Ambient sound | Select rain, café or white noise when external audio is reachable. |
 | Sketchpad | Draw with mouse or touch, clear the canvas and download a PNG. Drawings survive tab and theme changes during the current page session. |
 | Local persistence | Keep progress, theme and exam date across reloads; export current progress and local weekly archives as JSON. |
+| Backup recovery | Preview and import current or legacy JSON learning backups. Existing local entries take precedence in a conflict. Importing the same file again skips entries already present. |
 | Optional Firebase | Store progress under a browser's anonymous user ID and archive previous weeks atomically in Firestore. |
 | Optional AI tutor | Request Chinese vocabulary examples, writing ideas or study advice through your own server endpoint. |
 
@@ -125,7 +128,7 @@ Firebase web configuration identifies a public client project; authentication an
 
 **Anonymous login does not provide cross-device identity.** Another browser/device gets a different user ID. Clearing site data may lose access to an anonymous account. Export a backup first; account linking is on the roadmap.
 
-Tabs on the same origin share task status, notes and daily reflections. If two tabs edit the same task note, the later save shows the other version and keeps the draft for review. The app starts locally while optional Firebase connects. If its SDK, sign-in or writes fail, progress remains available locally. Reopening the app retries the connection. Weekly archival happens when the app observes a new local Monday.
+Tabs on the same origin share task status, notes, practice attempts and daily reflections. If two tabs edit the same task note, the later save shows the other version and keeps the draft for review. The app starts locally while optional Firebase connects. Archival happens when the app observes a new local Monday. When cloud storage is configured, archives waiting to upload survive a reload. After a rejected write, **重试云同步** retries the upload.
 
 ### Optional AI tutor for local use
 
@@ -146,6 +149,18 @@ The included server binds to `127.0.0.1` for personal local use. A public AI ser
 5. On **专注**, start a session. At zero, choose **开始休息 5 分钟** or **开始专注 25 分钟** when you're ready.
 6. On **手绘**, download your drawing as a PNG before closing the page. The **导出备份** button in the page header downloads a JSON backup of your learning data.
 
+### Practice and review
+
+Open **今日 → 学术类专项练习** and choose a skill, or open the matching drill from the weekly plan. Listening and reading link to official IELTS materials. Record your choices, check the answers and explain a mistake or quote supporting evidence. Writing preserves the first and revised overviews. Speaking supports a timed talk and text-only reflection. [Official IELTS Academic samples](https://ielts.org/take-a-test/preparation-resources/sample-test-questions/academic-test)
+
+Schedule a review for three days later or select a date. When due, the card appears in **待复习** on Today. Submit a fresh attempt before comparing the two results. Each attempt stays in the week in which you made it, including reviews across a Monday.
+
+### Weekly reports and backup recovery
+
+In **今日 → 学习记录与周报**, select this week, last week or a saved archive. Objective results show raw scores and totals. Writing and speaking identify self-assessment or teacher feedback. Open individual records to see answers and review dates.
+
+To move to another browser, export a backup from the original browser. In the new browser, select the JSON file in **学习记录与周报**. Inspect the weeks, additions and conflicts, then choose **确认导入**. Cancelling or selecting an invalid file leaves the original records intact. The backup carries progress, notes, reflections, attempts and review dates.
+
 ## Deployment
 
 Publish `index.html`, `config.js` and the `assets/` directory together. Asset references are relative so the app also works under a GitHub Pages project path.
@@ -160,6 +175,8 @@ After editing the frontend, run `npm ci` and `npm run build`. Commit the updated
 | --- | --- |
 | [app.jsx](app.jsx) / [index.html](index.html) | React UI and the static page that loads the compiled app. |
 | [study-plan.js](study-plan.js) | The seven-day task list and estimated practice times shared by Today and the planner. |
+| [practice-content.js](practice-content.js) / [practice-view.jsx](practice-view.jsx) | Versioned practice materials, self-checks and forms for the four skills. |
+| [backup.js](backup.js) / [weekly-report.js](weekly-report.js) / [records-view.jsx](records-view.jsx) | Backup migration, merge, reporting and weekly archive browsing. |
 | [dashboard.jsx](dashboard.jsx) / [weekly-plan.jsx](weekly-plan.jsx) / [note-dialog.jsx](note-dialog.jsx) | Today's practice, the weekly planner and the task note editor. |
 | [firebase-client.js](firebase-client.js) | Load optional Firebase modules and establish the anonymous session. |
 | [zen-core.js](zen-core.js) | Local calendar dates, weekly rollover, streaks and deadline calculations. |
@@ -187,11 +204,10 @@ When changing the interface, also check that saved work survives a reload, drawi
 
 ## Limitations and roadmap
 
-- Browser data is tied to the site's origin. Backup export is available; import and archive browsing in the UI are not yet implemented.
+- Browser data is tied to the site's origin. A JSON backup moves learning records to a new browser. Theme and exam date are browser settings.
 - Sketches are session-only and are not cloud-synced. The recorded streak updates on task completion; it is not an activity history calendar.
 - Network availability affects optional cloud services and ambient audio. Browser storage permissions affect local saving.
 - [ ] Link anonymous accounts to permanent sign-in for cross-device access.
-- [ ] Add archive viewing and backup import.
 - [ ] Add an English app interface and editable study plans.
 - [ ] Extend automated UI coverage to more study workflows.
 

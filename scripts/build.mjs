@@ -23,10 +23,11 @@ await build({
 });
 
 const cssPath = join(root, 'styles.css');
+const sources = await Promise.all(['styles.css', 'practice.css', 'records.css'].map(file => readFile(join(root, file), 'utf8')));
 const css = await postcss([tailwindcss({
   darkMode: 'class',
   content: ['index.html', '*.jsx', 'study-plan.js'].map(path => join(root, path).replaceAll('\\', '/')),
-})]).process(await readFile(cssPath, 'utf8'), { from: cssPath });
+})]).process(sources.join('\n'), { from: cssPath });
 const stylesheet = await transform(css.css, { loader: 'css', minify: true, target });
 await writeFile(join(assets, 'app.css'), stylesheet.code);
 

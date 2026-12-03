@@ -1,9 +1,14 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { connectFirebase } from './firebase-client.js';
 import Dashboard from './dashboard.jsx';
 import NoteDialog from './note-dialog.jsx';
 import WeeklyPlan from './weekly-plan.jsx';
+import PracticeView from './practice-view.jsx';
+import RecordsView from './records-view.jsx';
+import { dueReviews } from './practice-content.js';
+import { applyRestore, makeBackup, parseBackup, planRestore, readArchives, RESTORE_KEY, unionArchiveCopies, writeArchives, writeProgressCache } from './backup.js';
+import { queueArchiveUpload, archiveUploads, acknowledgeUploads } from './cloud-archives.js';
 import { WEEK_TASKS } from './study-plan.js';
 import {
   BookOpen, LayoutDashboard, CalendarCheck, Edit3, Download,
@@ -12,7 +17,7 @@ import {
   CloudRain, Coffee, Waves
 } from 'lucide-react';
 
-import { STORAGE_KEY, FIELD_PREFIX, emptyProgress, localDateId, readProgress, saveProgressField, mergeStoredFields, mergeProgressCopies, refreshProgressWeek, rolloverProgress, remainingSeconds, withNoteLock } from './zen-core.js';
+import { STORAGE_KEY, FIELD_PREFIX, emptyProgress, localDateId, readProgress, saveProgressField, mergeProgressCopies, refreshProgressWeek, rolloverProgress, remainingSeconds, withNoteLock, withStorageLock } from './zen-core.js';
 
 // ==========================================
 // ⚠️ 部署配置区域
@@ -28,6 +33,13 @@ function loadProgress(fallback) {
   catch { return fallback || emptyProgress(); }
 }
 const initialProgress = loadProgress();
+function loadArchives() {
+  try { return readArchives(localStorage); }
+  catch { return {}; }
+}
+function browserStorage() {
+  try { return localStorage; } catch { return null; }
+}
 
 const sounds = [
   { id: 'rain', label: '雨声', Icon: CloudRain },
@@ -42,9 +54,10 @@ const navigation = [
 ];
 
 function focusDestination(id) {
-  const target = document.getElementById(id || 'screen-main');
+  const destination = id && document.getElementById(id);
+  const target = destination || document.getElementById('screen-main');
   target?.focus({ preventScroll: true });
-  if (id) target?.scrollIntoView({ block: target.matches('textarea') ? 'center' : 'start' });
+  if (destination) target.scrollIntoView({ block: target.matches('textarea') ? 'center' : 'start' });
   else window.scrollTo(0, 0);
 }
 
@@ -130,6 +143,7 @@ function App() {
   const today = new Date(dateId + 'T12:00:00');
   const todayPlan = WEEK_TASKS[(today.getDay() + 6) % 7];
   const pendingFocus = useRef(null);
+  const [practiceEntry, setPracticeEntry] = useState(null);
   const [canvasVisited, setCanvasVisited] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => readStored('ielts-zen-dark', false));
   const [syncStatus, setSyncStatus] = useState(config.firebase ? '正在连接云端 · 本地功能可用' : '本地模式 · 数据保存在此浏览器');
@@ -142,16 +156,19 @@ function App() {
   const pendingArchives = useRef({});
   const unsavedLocalArchives = useRef({});
   const rolloverInFlight = useRef(false);
+  const cloudWriteFailed = useRef(false);
   const timerDeadline = useRef(null);
   const aiRequest = useRef(null);
 
   // 学习数据状态
-  const [taskStatus, setTaskStatus] = useState(initialProgress.taskStatus);
-  const [notes, setNotes] = useState(initialProgress.notes);
-  const [extraTasks, setExtraTasks] = useState(initialProgress.extraTasks);
-  const [dailyMoods, setDailyMoods] = useState(initialProgress.dailyMoods);
+  const [progress, applyProgress] = useState(initialProgress);
+  const { taskStatus, notes, extraTasks, dailyMoods, streak } = progress;
   const [expandedDays, setExpandedDays] = useState({});
-  const [streak, setStreak] = useState(initialProgress.streak);
+  const [archives, setArchives] = useState(loadArchives);
+  const attempts = useMemo(() => [
+    ...Object.entries(archives).filter(([id]) => id !== progress.weekId).flatMap(([, week]) => Object.values(week.attempts || {})),
+    ...Object.values(progress.attempts || {}),
+  ], [archives, progress.weekId, progress.attempts]);
 
   // UI 与 AI 交互状态
   const [noteModal, setNoteModal] = useState({ isOpen: false, taskId: null, text: '', taskType: '' });
@@ -182,15 +199,14 @@ function App() {
     pendingFocus.current = null;
   }, [activeTab]);
 
-  const applyProgress = (data) => {
-    setTaskStatus(data.taskStatus || {}); setNotes(data.notes || {});
-    setExtraTasks(data.extraTasks || {}); setDailyMoods(data.dailyMoods || {});
-    setStreak(data.streak || 0);
-  };
+  function openPractice(cardId, originId) {
+    setPracticeEntry({ cardId, originId, tab: activeTab });
+    visit('practice');
+  }
 
   const storeProgress = (data) => {
     if (Object.keys(unsavedLocalArchives.current).length) return;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); setStorageError(''); }
+    try { writeProgressCache(localStorage, data); setStorageError(''); }
     catch { setStorageError('浏览器无法保存数据，请用「导出备份」保留学习记录。'); }
   };
 
@@ -198,9 +214,10 @@ function App() {
     let storage;
     try { storage = localStorage; } catch { /* storage access may be disabled */ }
     const wasPending = Object.keys(unsavedLocalArchives.current).length > 0;
-    const { progress, archive, pending } = refreshProgressWeek(storage, progressRef.current, unsavedLocalArchives.current);
+    const { progress, archive, pending } = refreshProgressWeek(storage, progressRef.current, unsavedLocalArchives.current, new Date(), config.firebase ? queueArchiveUpload : undefined);
     progressRef.current = progress;
     unsavedLocalArchives.current = pending;
+    if (archive || wasPending) setArchives({ ...loadArchives(), ...pending });
     if (archive) {
       pendingArchives.current[archive.weekId] = archive;
       applyProgress(progress);
@@ -216,9 +233,12 @@ function App() {
 
   useEffect(() => {
     const refresh = event => {
-      if (event.key === STORAGE_KEY || event.key?.startsWith(FIELD_PREFIX)) {
+      if (event.key === STORAGE_KEY || event.key === RESTORE_KEY || event.key?.startsWith(FIELD_PREFIX)) {
         checkLocalWeek();
         applyProgress(progressRef.current);
+      }
+      if (event.key === RESTORE_KEY || event.key === 'ielts-zen-archives') {
+        setArchives({ ...loadArchives(), ...unsavedLocalArchives.current });
       }
       if (event.key === 'ielts-zen-dark') setIsDarkMode(readStored(event.key, false));
       if (event.key === 'ielts-zen-exam') setExamDate(readStored(event.key, ''));
@@ -249,18 +269,70 @@ function App() {
     catch { setStorageError('浏览器无法保存设置，请检查存储权限。'); }
   };
 
+  function currentBackup() {
+    let history = archives;
+    const storage = browserStorage();
+    if (storage) {
+      try { history = readArchives(storage); }
+      catch (error) { if (error.name !== 'SecurityError') throw error; }
+    }
+    return makeBackup(loadProgress(progressRef.current), { ...history, ...unsavedLocalArchives.current });
+  }
+
   const exportProgress = () => {
-    const archives = { ...readStored('ielts-zen-archives', {}), ...unsavedLocalArchives.current };
-    const blob = new Blob([JSON.stringify({ progress: loadProgress(progressRef.current), archives }, null, 2)], { type: 'application/json' });
+    let blob;
+    try { blob = new Blob([JSON.stringify(currentBackup(), null, 2)], { type: 'application/json' }); }
+    catch {
+      setStorageError('学习记录未能完整读取，无法生成备份。请保留当前页面并检查浏览器存储。');
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url; link.download = 'ielts-zen-backup.json'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  function previewImport(text) {
+    const now = new Date();
+    const local = makeBackup(readProgress(localStorage, progressRef.current), { ...readArchives(localStorage), ...unsavedLocalArchives.current });
+    return planRestore(local, parseBackup(text, now), now);
+  }
+
+  function restoreImport(text, preview) {
+    return withStorageLock(RESTORE_KEY, () => {
+      if (!checkLocalWeek()) throw new Error('请先导出现有记录，待浏览器可以保存周归档后再导入。');
+      const fresh = previewImport(text);
+      // Conflicts or additions can change while another tab is editing. Show the new preview first.
+      if (JSON.stringify(fresh.weeks) !== JSON.stringify(preview.weeks) || fresh.changed !== preview.changed ||
+          JSON.stringify(fresh.activityChange) !== JSON.stringify(preview.activityChange)) {
+        throw new Error('本地记录已变化。请核对更新后的预览，再确认导入。');
+      }
+      if (!fresh.changed) return true;
+      const queued = [];
+      try {
+        if (config.firebase) {
+          for (const weekId of fresh.changedArchives) queued.push(queueArchiveUpload(localStorage, weekId));
+        }
+        applyRestore(localStorage, fresh);
+      } catch (error) {
+        acknowledgeUploads(localStorage, queued);
+        if (error.name === 'QuotaExceededError') throw new Error('浏览器存储空间不足。导入未保存，现有学习记录已保留。');
+        if (error.name === 'SecurityError') throw new Error('浏览器禁止写入存储。请检查存储权限，再确认导入。');
+        throw error;
+      }
+      progressRef.current = readProgress(localStorage, fresh.backup.progress);
+      applyProgress(progressRef.current);
+      setArchives(readArchives(localStorage));
+      setStorageError('');
+      syncToCloud();
+      return true;
+    });
+  }
+
   useEffect(() => {
     return connectFirebase(config.firebase, session => {
       cloudReady.current = false;
+      cloudWriteFailed.current = false;
       cloudSessionRef.current = session;
       setCloudSession(session);
       if (!session) setSyncStatus('云端登录已断开 · 已使用本地模式。');
@@ -284,9 +356,11 @@ function App() {
   // --- 2. 云端数据同步监听 ---
   useEffect(() => {
     if (!cloudSession) return;
-    const { user, db, doc, onSnapshot, writeBatch } = cloudSession;
+    const { user, db, doc, onSnapshot } = cloudSession;
     const dataRef = doc(db, 'users', user.uid, 'learningData', 'progress');
     const unsubscribeData = onSnapshot(dataRef, { includeMetadataChanges: true }, async (docSnap) => {
+      if (cloudSessionRef.current !== cloudSession) return;
+      if (cloudWriteFailed.current) return;
       // A missing cache entry is not evidence that the server document is absent.
       if (docSnap.metadata.fromCache || docSnap.metadata.hasPendingWrites) {
         setSyncStatus('等待云端确认 · 本地数据已保留');
@@ -302,32 +376,41 @@ function App() {
         const { progress, archive } = rolloverProgress(docSnap.data());
         if (archive) {
           rolloverInFlight.current = true;
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'users', user.uid, 'archives', archive.weekId), archive);
-          batch.set(dataRef, progress);
-          await batch.commit();
-          rolloverInFlight.current = false;
+          const previous = loadArchives();
+          const merged = unionArchiveCopies(pendingArchives.current[archive.weekId] || previous[archive.weekId], archive);
+          pendingArchives.current[archive.weekId] = merged;
+          setArchives({ ...previous, ...unsavedLocalArchives.current, [archive.weekId]: merged });
+          try {
+            writeArchives(localStorage, { ...previous, [archive.weekId]: merged });
+            queueArchiveUpload(localStorage, archive.weekId);
+          } catch {
+            unsavedLocalArchives.current[archive.weekId] = merged;
+            setStorageError('归档暂存在此页，关闭前请导出备份。');
+          }
         }
         const local = loadProgress(progressRef.current);
         const localIsNewer = (local.updatedAt || 0) > (progress.updatedAt || 0);
         let merged = mergeProgressCopies({ ...emptyProgress(), ...progress }, local);
-        try { merged = mergeStoredFields(localStorage, merged); } catch { /* memory-only mode */ }
+        try { merged = readProgress(localStorage, merged); } catch { /* memory-only mode */ }
         progressRef.current = merged;
         storeProgress(merged);
         applyProgress(merged);
         cloudReady.current = true;
-        if (localIsNewer || Object.entries(merged.fieldVersions || {}).some(([name, version]) =>
+        if (archive || archiveUploads(browserStorage()).length || localIsNewer || Object.entries(merged.fieldVersions || {}).some(([name, version]) =>
           version > (progress.fieldVersions?.[name] ?? progress.fieldBaseline ?? progress.updatedAt ?? 0))) {
           await syncToCloud();
           return;
         }
-        setSyncStatus(docSnap.metadata.fromCache ? '云端缓存 · 本地数据已保存' : '云端已连接 · 当前浏览器匿名账户');
+        setSyncStatus('云端已连接 · 当前浏览器匿名账户');
       } catch {
-        rolloverInFlight.current = false;
         setSyncStatus('云同步失败 · 本地数据已保留，请检查网络与安全规则');
+      } finally {
+        rolloverInFlight.current = false;
       }
     }, () => { cloudReady.current = false; setSyncStatus('云同步不可用 · 本地数据已保留'); });
-    return () => { cloudReady.current = false; unsubscribeData(); };
+    const reconnect = () => { if (cloudWriteFailed.current) syncToCloud(); };
+    window.addEventListener('online', reconnect);
+    return () => { cloudReady.current = false; unsubscribeData(); window.removeEventListener('online', reconnect); };
   }, [cloudSession]);
 
   // Use a deadline so background-tab throttling does not extend the session.
@@ -378,17 +461,34 @@ function App() {
     const session = cloudSessionRef.current;
     if (!session || !cloudReady.current) return;
     const { user: { uid }, db, doc, writeBatch } = session;
-    const archives = { ...pendingArchives.current };
     const write = async () => {
+      if (cloudSessionRef.current !== session) return;
       setSyncStatus('正在同步 · 本地数据已保存');
+      const storage = browserStorage();
+      const requests = archiveUploads(storage);
+      const persisted = storage ? readArchives(storage) : {};
+      const pending = { ...pendingArchives.current };
+      const archives = { ...pending };
+      for (const { weekId } of requests) {
+        if (persisted[weekId]) archives[weekId] = unionArchiveCopies(persisted[weekId], archives[weekId]);
+      }
       const batch = writeBatch(db);
-      for (const [weekId, archive] of Object.entries(archives)) batch.set(doc(db, 'users', uid, 'archives', weekId), archive);
+      for (const [weekId, archive] of Object.entries(archives)) batch.set(doc(db, 'users', uid, 'archives', weekId), archive, { merge: true });
       batch.set(doc(db, 'users', uid, 'learningData', 'progress'), loadProgress(progressRef.current));
       await batch.commit();
-      for (const weekId of Object.keys(archives)) delete pendingArchives.current[weekId];
+      if (cloudSessionRef.current !== session) return;
+      acknowledgeUploads(storage, requests);
+      for (const [weekId, archive] of Object.entries(pending)) {
+        if (pendingArchives.current[weekId] === archive) delete pendingArchives.current[weekId];
+      }
+      cloudWriteFailed.current = false;
       setSyncStatus('云端已连接 · 当前浏览器匿名账户');
     };
-    cloudWrites.current = cloudWrites.current.then(write).catch(() => setSyncStatus('云同步失败 · 本地数据已保留'));
+    cloudWrites.current = cloudWrites.current.then(write).catch(() => {
+      if (cloudSessionRef.current !== session) return;
+      cloudWriteFailed.current = true;
+      setSyncStatus('云同步失败 · 本地数据已保留，可重新同步');
+    });
     await cloudWrites.current;
   };
 
@@ -408,6 +508,15 @@ function App() {
     saveField('taskStatus', taskId, status);
     syncToCloud();
   };
+  function saveAttempt(attempt) {
+    if (attempt.date !== localDateId()) {
+      setDateId(localDateId());
+      return false;
+    }
+    saveField('attempts', attempt.id, attempt);
+    syncToCloud();
+    return true;
+  }
   const handleExtraTaskChange = (dayId, text) => saveField('extraTasks', dayId, text);
   const handleExtraTaskBlur = () => syncToCloud();
 
@@ -485,7 +594,7 @@ function App() {
       </div>
       <header className="site-header page-width">
         <div className="wordmark"><span className="book-mark"><BookOpen size={21} strokeWidth={1.8} aria-hidden="true" /></span>IELTS ZEN.</div>
-        <div className="sync-state" role="status">{syncStatus}</div>
+        <div className="sync-state" role="status">{syncStatus}{cloudWriteFailed.current && <button className="retry-sync" onClick={syncToCloud}>重试云同步</button>}</div>
         <div className="header-tools">
           <button className="export-action" onClick={exportProgress} aria-label="导出学习数据备份"><Download size={16} aria-hidden="true" /><span>导出备份</span></button>
           <button className="icon-action" aria-label={isDarkMode ? '切换亮色模式' : '切换暗色模式'} onClick={() => updateSetting('ielts-zen-dark', !isDarkMode, setIsDarkMode)}>
@@ -497,6 +606,7 @@ function App() {
 
       <main id="screen-main" tabIndex={-1} className={`page-width view-${activeTab}`}>
         {activeTab === 'dashboard' && <Dashboard today={today} day={todayPlan} taskStatus={taskStatus} streak={streak}
+          due={dueReviews(attempts, dateId)} onPractice={openPractice} onRecords={() => visit('records')}
           examDate={examDate} onExamDate={value => updateSetting('ielts-zen-exam', value, setExamDate)}
           onTask={id => visit('planner', 'task-' + id)} onDay={id => visit('planner', 'day-' + id)}
           onReview={() => {
@@ -507,7 +617,11 @@ function App() {
           notes={notes} dailyMoods={dailyMoods} extraTasks={extraTasks} expandedDays={expandedDays}
           onStatus={changeTaskStatus} onNote={openNote} onExpand={toggleDayExpansion}
           onMood={handleMoodChange} onReflection={handleExtraTaskChange} onReflectionBlur={handleExtraTaskBlur}
-          onToday={() => focusDestination('day-' + todayPlan.dayId)} />}
+          onToday={() => focusDestination('day-' + todayPlan.dayId)} onPractice={openPractice} />}
+        {activeTab === 'practice' && <PracticeView key={practiceEntry.cardId} cardId={practiceEntry.cardId} attempts={attempts} today={dateId}
+          onSave={saveAttempt} onBack={() => visit(practiceEntry.tab, practiceEntry.originId)} />}
+        {activeTab === 'records' && <RecordsView progress={progress} archives={archives} today={dateId} onExport={exportProgress}
+          onPreview={previewImport} onRestore={restoreImport} onBack={() => visit('dashboard', 'records-entry')} />}
         {activeTab === 'timer' && (
           <div className="focus-view">
             <header className="view-heading"><h1>专注时钟</h1></header>
@@ -544,7 +658,7 @@ function App() {
 
       <nav className="app-nav" aria-label="主导航">
         {navigation.map(({ tab, label, name, Icon }) => (
-          <button key={tab} aria-label={name} aria-current={activeTab === tab ? 'page' : undefined} onClick={() => visit(tab)}>
+          <button key={tab} aria-label={name} aria-current={(activeTab === 'practice' ? practiceEntry.tab : activeTab === 'records' ? 'dashboard' : activeTab) === tab ? 'page' : undefined} onClick={() => visit(tab)}>
             <Icon size={20} aria-hidden="true" /><span>{label}</span>
           </button>
         ))}

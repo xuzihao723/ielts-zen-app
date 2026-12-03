@@ -9,6 +9,7 @@ function memoryStorage() {
     key: index => [...values.keys()][index],
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
   };
 }
 
@@ -32,6 +33,24 @@ test('concurrent whole-document cache writes cannot erase edits to independent e
   assert.deepEqual(fresh.dailyMoods, { 2: 'happy' });
   assert.deepEqual(fresh.notes, initial.notes);
   assert.equal(fresh.streak, 1);
+});
+
+test('independent practice attempts survive a stale cache, archive once, and leave the new week empty', () => {
+  const storage = memoryStorage();
+  const sunday = new Date(2026, 11, 6, 12);
+  const base = core.emptyProgress(sunday);
+  const first = { id: 'a', date: '2026-12-06', cardId: 'listening', reviewDate: '2026-12-09' };
+  const second = { id: 'b', date: '2026-12-06', cardId: 'reading', reviewDate: null };
+  core.saveProgressField(storage, base, 'attempts', first.id, first);
+  core.saveProgressField(storage, base, 'attempts', second.id, second);
+  storage.setItem(core.STORAGE_KEY, JSON.stringify(base));
+  const sundayProgress = core.readProgress(storage, base);
+  assert.deepEqual(sundayProgress.attempts, { a: first, b: second });
+  assert.equal(sundayProgress.streak, 0);
+  const next = core.refreshProgressWeek(storage, sundayProgress, {}, new Date(2026, 11, 7, 9));
+  assert.deepEqual(next.progress.attempts, {});
+  assert.deepEqual(JSON.parse(storage.getItem('ielts-zen-archives'))[base.weekId].attempts, { a: first, b: second });
+  assert.equal(storage.getItem(core.FIELD_PREFIX + 'attempts/a'), null);
 });
 
 test('a stale incoming cloud snapshot cannot remove a local edit; a newer edit to the same field can replace it', () => {

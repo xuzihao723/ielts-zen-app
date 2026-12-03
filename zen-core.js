@@ -1,6 +1,8 @@
+import { readArchives, readRestoredProgress, unionArchiveCopies, writeArchives, writeProgressCache } from './backup.js';
+
 export const STORAGE_KEY = 'ielts-zen-progress-v1';
 export const FIELD_PREFIX = STORAGE_KEY + ':field:';
-const progressFields = new Set(['taskStatus', 'notes', 'extraTasks', 'dailyMoods']);
+const progressFields = new Set(['taskStatus', 'notes', 'extraTasks', 'dailyMoods', 'attempts']);
 
 export function localDateId(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -13,7 +15,7 @@ export function getWeekId(date = new Date()) {
 }
 
 export function emptyProgress(date = new Date()) {
-  return { weekId: getWeekId(date), taskStatus: {}, notes: {}, extraTasks: {}, dailyMoods: {}, streak: 0, lastActive: null };
+  return { weekId: getWeekId(date), taskStatus: {}, notes: {}, extraTasks: {}, dailyMoods: {}, attempts: {}, streak: 0, lastActive: null };
 }
 
 function applyField(progress, field, id, record) {
@@ -81,8 +83,9 @@ export function mergeStoredFields(storage, base) {
 export function readProgress(storage, fallback) {
   let stored;
   try { stored = JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null'); } catch { /* use the in-memory copy */ }
-  const base = mergeProgressCopies(stored && { ...emptyProgress(), ...stored }, fallback);
-  return mergeStoredFields(storage, base);
+  const cached = stored && { ...emptyProgress(), ...stored };
+  const current = cached || fallback ? mergeProgressCopies(cached, fallback) : undefined;
+  return mergeStoredFields(storage, readRestoredProgress(storage, current) || emptyProgress());
 }
 
 export function saveProgressField(storage, fallback, field, id, value) {
@@ -94,14 +97,18 @@ export function saveProgressField(storage, fallback, field, id, value) {
   }
   storage?.setItem(FIELD_PREFIX + field + '/' + id, JSON.stringify(record));
   const next = applyField(current, field, id, record);
-  storage?.setItem(STORAGE_KEY, JSON.stringify(next));
+  if (storage) writeProgressCache(storage, next);
   return next;
 }
 
 // The comparison and save of a note must be one operation across tabs. For
 // plain HTTP origins without Web Locks, IndexedDB can serialize the callbacks.
-export async function withNoteLock(taskId, save) {
-  if (globalThis.navigator?.locks) return navigator.locks.request(FIELD_PREFIX + 'notes/' + taskId, save);
+export function withNoteLock(taskId, save) {
+  return withStorageLock(FIELD_PREFIX + 'notes/' + taskId, save);
+}
+
+export async function withStorageLock(name, save) {
+  if (globalThis.navigator?.locks) return navigator.locks.request(name, save);
   // No shared storage means edits live in this tab's in-memory copy.
   try { if (!globalThis.localStorage) return save(); } catch { return save(); }
   return new Promise((resolve, reject) => {
@@ -111,10 +118,11 @@ export async function withNoteLock(taskId, save) {
     open.onsuccess = () => {
       const db = open.result;
       const transaction = db.transaction('notes', 'readwrite');
-      transaction.objectStore('notes').get(taskId).onsuccess = () => {
-        try { save(); } catch (error) { transaction.abort(); reject(error); }
+      let result;
+      transaction.objectStore('notes').get(name).onsuccess = () => {
+        try { result = save(); } catch (error) { transaction.abort(); reject(error); }
       };
-      transaction.oncomplete = () => { db.close(); resolve(); };
+      transaction.oncomplete = () => { db.close(); resolve(result); };
       transaction.onabort = () => { db.close(); reject(transaction.error); };
     };
   });
@@ -125,23 +133,40 @@ export function rolloverProgress(data, date = new Date()) {
   if (!data.weekId || data.weekId >= weekId) return { progress: { ...data, weekId: data.weekId || weekId }, archive: null };
   return {
     archive: { ...data, archivedAt: date.toISOString() },
-    progress: { ...data, weekId, taskStatus: {}, notes: {}, extraTasks: {}, dailyMoods: {}, fieldBaseline: 0, fieldVersions: {} },
+    progress: { ...data, weekId, taskStatus: {}, notes: {}, extraTasks: {}, dailyMoods: {}, attempts: {}, fieldBaseline: 0, fieldVersions: {} },
   };
 }
 
-export function refreshProgressWeek(storage, previous, pending, date = new Date()) {
+export function refreshProgressWeek(storage, previous, pending, date = new Date(), queueArchive) {
   let current;
   try { current = readProgress(storage, previous); } catch { current = previous; }
-  const { progress, archive } = rolloverProgress(current, date);
-  if (archive) pending = { ...pending, [archive.weekId]: archive };
+  const rolled = rolloverProgress(current, date);
+  const archive = rolled.archive;
+  let progress = rolled.progress;
+  if (archive) {
+    pending = { ...pending, [archive.weekId]: archive };
+    // A backup made across the international date line may already contain the week beginning here.
+    try { progress = readRestoredProgress(storage, progress) || progress; } catch { /* keep both weeks in memory */ }
+    if (progress.archivedAt) {
+      progress = { ...progress };
+      delete progress.archivedAt;
+    }
+  }
   if (Object.keys(pending).length) {
     try {
-      const archives = JSON.parse(storage.getItem('ielts-zen-archives') || '{}');
-      for (const [week, item] of Object.entries(pending)) archives[week] = mergeProgressCopies(item, archives[week]);
-      storage.setItem('ielts-zen-archives', JSON.stringify(archives));
+      const archives = readArchives(storage);
+      for (const [week, item] of Object.entries(pending)) archives[week] = unionArchiveCopies(item, archives[week]);
+      writeArchives(storage, archives);
+      for (const week of Object.keys(pending)) queueArchive?.(storage, week);
       // Replace the old week only after its archive is durable. Retain both
       // in memory if either write fails so export and retry see all edits.
-      storage.setItem(STORAGE_KEY, JSON.stringify(progress));
+      writeProgressCache(storage, progress);
+      // Attempt IDs are unique across weeks, so their per-field cache can be retired after archival.
+      for (const item of Object.values(pending)) {
+        for (const id of Object.keys(item.attempts || {})) {
+          storage.removeItem(FIELD_PREFIX + 'attempts/' + id);
+        }
+      }
       pending = {};
     } catch { /* retry both writes on the next check */ }
   }

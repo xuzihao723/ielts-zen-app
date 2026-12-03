@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, CheckCircle2, ChevronDown, ChevronUp, Circle, Edit3, LocateFixed, SkipForward, Undo2 } from 'lucide-react';
 import { WEEK_TASKS, taskColors } from './study-plan.js';
+import { PRACTICE_CARDS } from './practice-content.js';
 
 const moods = ['🤩', '😊', '😌', '😐', '😫', '🫠', '🤯'];
 const states = {
@@ -10,7 +11,7 @@ const states = {
 };
 
 export default function WeeklyPlan({ todayId, taskStatus, notes, dailyMoods, extraTasks, expandedDays,
-  onStatus, onNote, onExpand, onMood, onReflection, onReflectionBlur, onToday }) {
+  onStatus, onNote, onExpand, onMood, onReflection, onReflectionBlur, onToday, onPractice }) {
   return (
     <div className="planner">
       <header className="view-heading"><h1>本周计划</h1><button className="text-action" onClick={onToday}><LocateFixed size={16} />定位今天</button></header>
@@ -29,6 +30,7 @@ export default function WeeklyPlan({ todayId, taskStatus, notes, dailyMoods, ext
               const completed = state === 'completed';
               const skipped = state === 'skipped';
               const hasNote = !!notes[task.id]?.trim();
+              const practice = PRACTICE_CARDS.find(card => card.planTaskId === task.id);
               return (
                 <div key={task.id} id={`task-${task.id}`} role="group" aria-labelledby={`title-${task.id}`} tabIndex={-1}
                   className="task-row" data-state={state}>
@@ -38,6 +40,7 @@ export default function WeeklyPlan({ todayId, taskStatus, notes, dailyMoods, ext
                   </div>
                   <h3 id={`title-${task.id}`}>{task.title}</h3>
                   <p className="task-detail">{task.detail}</p>
+                  {practice && <button id={'plan-' + practice.id} className="plan-practice" onClick={event => onPractice(practice.id, event.currentTarget.id)}>打开{practice.skill}练习卡 · {practice.taskType}</button>}
                   <div className="task-actions">
                     {!skipped && (
                       <button className="task-primary" aria-label={`${task.title}，${completed ? '撤销完成' : '完成任务'}：${label}`}
