@@ -10,6 +10,9 @@ const assets = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/config.js', ['config.js', 'text/javascript; charset=utf-8']],
   ['/zen-core.js', ['zen-core.js', 'text/javascript; charset=utf-8']],
+  ['/assets/app.js', ['assets/app.js', 'text/javascript; charset=utf-8']],
+  ['/assets/app.css', ['assets/app.css', 'text/css; charset=utf-8']],
+  ['/assets/THIRD-PARTY.txt', ['assets/THIRD-PARTY.txt', 'text/plain; charset=utf-8']],
   ['/docs/images/dashboard.jpg', ['docs/images/dashboard.jpg', 'image/jpeg']],
   ['/docs/images/planner.jpg', ['docs/images/planner.jpg', 'image/jpeg']],
 ]);

@@ -70,9 +70,9 @@
 
 ### 环境要求
 
-- Git 与支持 JavaScript 模块、Import Maps 的现代浏览器。
+- Git 与支持 JavaScript 模块的现代浏览器。
 - 静态运行使用 Python 3；可选本地服务和开发检查使用 Node.js 22 或更新版本。
-- 需要联网加载库 CDN。本地模式无需云端凭据，但并非完整离线应用。
+- 本地学习功能的 JS 和 CSS 随网站提供。云同步、AI 和环境音使用各自的网络服务。
 
 ### 静态运行
 
@@ -90,7 +90,7 @@ python -m http.server 8080 --bind 127.0.0.1
 npm start
 ```
 
-同样访问上述地址。服务仅使用 Node 内置模块，npm 依赖用于开发检查。
+同样访问上述地址。服务仅使用 Node 内置模块，npm 依赖用于重新构建前端和运行开发检查。
 
 ## 可选配置
 
@@ -125,7 +125,7 @@ Firebase 网页配置用于标识公开客户端项目，数据库访问由认�
 
 **匿名登录不等于跨设备账号。** 不同浏览器或设备会取得不同用户 ID；清除站点数据可能失去匿名账户访问权，请先导出备份。永久账号绑定仍在规划中。
 
-数据先保存到本地。连接云端时，按 `updatedAt` 选择较新的整份文档，不支持逐字段协作合并。云端写入失败会保留本地数据，可刷新重试同步。周归档在应用检测到本地新的一周时执行，并非后台定时任务。
+同一浏览器中打开同一站点的标签页会共享打卡、笔记和每日复盘。两个标签编辑同一条难点笔记时，后保存的一页会显示对方的版本，并保留当前草稿供核对。应用先进入本地模式，再连接可选的 Firebase。SDK、登录或云写入失败时，本地进度仍可使用，重新打开应用会重试云端连接。周归档在应用检测到本地新的一周时执行。
 
 ### 本地 AI 导师
 
@@ -148,17 +148,18 @@ Firebase 网页配置用于标识公开客户端项目，数据库访问由认�
 
 ## 部署
 
-静态部署需同时发布 `index.html`、`config.js` 与 `zen-core.js`。
+静态部署需同时发布 `index.html`、`config.js` 和 `assets/` 目录。资源使用相对路径，可部署在 GitHub Pages 项目子路径下。
 
 [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) 可在推送审阅后的改动后设置 **Settings → Pages → Deploy from a branch → main → /(root)**。默认配置使用本地模式。Firebase 需要自己的项目和规则；AI 需要另行部署后端，不能只在 Pages 上填写 `/api/advice`。
 
-当前 JSX 编译与 Tailwind 样式通过 CDN 在浏览器中完成，生产构建仍在路线图中。
+修改前端后运行 `npm ci` 和 `npm run build`，将更新的构建产物和源码一起提交。本地静态服务与 GitHub Pages 将使用相同版本。
 
 ## 项目结构
 
 | 文件 | 职责 |
 | --- | --- |
-| [index.html](index.html) | React 18 界面、Tailwind、Import Map 与可选 Firebase 集成。 |
+| [app.jsx](app.jsx) / [index.html](index.html) | React 界面与加载已编译资源的静态入口。 |
+| [firebase-client.js](firebase-client.js) | 按需加载 Firebase 模块并建立匿名会话。 |
 | [zen-core.js](zen-core.js) | 本地日期、周归档、连续打卡与计时计算。 |
 | [config.js](config.js) | 公开云端与 AI 接口配置。 |
 | [server.mjs](server.mjs) | 可选本地静态服务和服务端 Gemini 代理。 |
@@ -171,11 +172,14 @@ Firebase 网页配置用于标识公开客户端项目，数据库访问由认�
 
 ```sh
 npm ci
+npm run build
 npm run check
 npm test
+npx playwright install chromium
+npm run test:browser
 ```
 
-检查会编译内嵌 JSX、验证 README 本地链接并拒绝旧的前端密钥配置。测试覆盖日期边界、归档、连续打卡、倒计时、后台计时、静态文件限制、代理校验、供应商错误与限流；CI 分别使用上海和纽约时区。
+CI 会重新构建并比对前端资源，验证 README 本地链接并检查旧的前端密钥配置。浏览器测试覆盖多标签编辑和屏蔽第三方脚本后的本地使用。测试覆盖日期边界、归档、连续打卡、倒计时、后台计时、静态文件限制、代理校验、供应商错误与限流；CI 分别使用上海和纽约时区。
 
 修改界面后，也请验证连续输入不丢焦点、刷新保存、任务状态循环、计时暂停与重置、画布保留、主题和手机布局。真实 Firebase、Gemini 调用需要自行配置服务；测试使用模拟供应商，不验证外部凭据。
 
@@ -183,11 +187,11 @@ npm test
 
 - 浏览器数据与站点来源绑定。已提供备份导出，尚未提供备份导入和归档浏览界面。
 - 画作仅在当前页面会话中保留，不同步云端。连续打卡记录在完成任务时更新，不是历史活动日历。
-- 外部 CDN、音源可用性和浏览器存储权限会影响功能。
+- 网络状况会影响可选云服务和环境音，浏览器存储权限会影响本地保存。
 - [ ] 绑定永久账号，支持跨设备访问。
 - [ ] 增加归档浏览和备份导入。
 - [ ] 增加英文应用界面与可编辑学习计划。
-- [ ] 增加生产构建和更完整的自动化界面测试。
+- [ ] 扩大其他学习流程的自动化界面测试覆盖。
 
 ## 参与贡献
 

@@ -18,6 +18,18 @@ test('static server serves app but cannot expose secrets or repository files', a
     assert.equal((await post({ note: 'test' }, { Origin: 'https://other.example' })).status, 403);
   });
 });
+test('the static entry serves a same-origin production bundle and stylesheet', async () => {
+  await withServer({}, async ({ url }) => {
+    const html = await (await fetch(url)).text();
+    assert.doesNotMatch(html, /<script\b[^>]*src="https?:|type="text\/babel"/);
+    for (const [asset, mime] of [['./assets/app.js', 'javascript'], ['./assets/app.css', 'css']]) {
+      assert.ok(html.includes(asset), 'missing asset in HTML: ' + asset);
+      const response = await fetch(new URL(asset, url));
+      assert.equal(response.status, 200);
+      assert.ok(response.headers.get('content-type').includes(mime));
+    }
+  });
+});
 test('proxy validates input, returns text, hides key and limits requests', async () => {
   const calls = [];
   await withServer({ apiKey: 'test-key', fetchImpl: async (...args) => { calls.push(args); return Response.json({ candidates: [{ content: { parts: [{ thought: true, text: 'internal' }, { text: 'Try this example.' }, { text: 'Keep practising.' }] } }] }); } }, async ({ post }) => {

@@ -70,9 +70,9 @@ This is a study organizer, not an official IELTS service or an automated band-sc
 
 ### Prerequisites
 
-- Git and a modern browser supporting JavaScript modules and import maps.
+- Git and a modern browser supporting JavaScript modules.
 - Python 3 for static hosting, or Node.js 22+ for the optional server and checks.
-- Internet access for library CDNs. Local mode needs no cloud credentials but is not fully offline.
+- Local study tools load their JavaScript and CSS from the same web server. Firebase, AI and ambient audio use external services when enabled.
 
 ### Static app
 
@@ -90,7 +90,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). No npm installation, Fireba
 npm start
 ```
 
-It serves the same address using Node's built-in modules. npm dependencies are only needed for development checks.
+It serves the same address using Node's built-in modules. npm dependencies are needed to rebuild the browser assets and run development checks.
 
 ## Configuration
 
@@ -125,7 +125,7 @@ Firebase web configuration identifies a public client project; authentication an
 
 **Anonymous login does not provide cross-device identity.** Another browser/device gets a different user ID. Clearing site data may lose access to an anonymous account. Export a backup first; account linking is on the roadmap.
 
-Progress is saved locally first. On connection, the newer `updatedAt` document wins as a whole; field-by-field collaborative merging is not supported. Failed writes keep local data; reload to retry reconciliation. Weekly archival happens when the app observes a new local Monday, rather than through a scheduled background job.
+Tabs on the same origin share task status, notes and daily reflections. If two tabs edit the same task note, the later save shows the other version and keeps the draft for review. The app starts locally while optional Firebase connects. If its SDK, sign-in or writes fail, progress remains available locally. Reopening the app retries the connection. Weekly archival happens when the app observes a new local Monday.
 
 ### Optional AI tutor for local use
 
@@ -148,17 +148,18 @@ The included server binds to `127.0.0.1` for personal local use. A public AI ser
 
 ## Deployment
 
-Publish `index.html`, `config.js` and `zen-core.js` together for static hosting.
+Publish `index.html`, `config.js` and the `assets/` directory together. Asset references are relative so the app also works under a GitHub Pages project path.
 
 For [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site), push reviewed changes and choose **Settings → Pages → Deploy from a branch → main → /(root)**. Default settings enable local mode. Firebase requires your own project and rules; AI requires a separately hosted backend URL. `/api/advice` alone cannot work on Pages.
 
-JSX compilation and Tailwind styling currently run in the browser through CDNs. A bundled production build is on the roadmap.
+After editing the frontend, run `npm ci` and `npm run build`. Commit the updated assets with the source so the branch-based deployment and static quick start serve the same build.
 
 ## Architecture
 
 | File | Responsibility |
 | --- | --- |
-| [index.html](index.html) | React 18 UI, Tailwind, import map and optional Firebase integration. |
+| [app.jsx](app.jsx) / [index.html](index.html) | React UI and the static page that loads the compiled app. |
+| [firebase-client.js](firebase-client.js) | Load optional Firebase modules and establish the anonymous session. |
 | [zen-core.js](zen-core.js) | Local calendar dates, weekly rollover, streaks and deadline calculations. |
 | [config.js](config.js) | Public cloud and AI endpoint configuration. |
 | [server.mjs](server.mjs) | Optional local static server and server-side Gemini proxy. |
@@ -171,11 +172,14 @@ Cloud paths: `users/{uid}/learningData/progress` and `users/{uid}/archives/{week
 
 ```sh
 npm ci
+npm run build
 npm run check
 npm test
+npx playwright install chromium
+npm run test:browser
 ```
 
-Checks compile embedded JSX, validate local README links and reject legacy browser key configuration. Tests cover calendar boundaries, archival, streaks, countdowns, background timing, static file restrictions, proxy validation, provider failures and request limits. CI runs tests in Shanghai and New York time zones.
+CI rebuilds the browser assets and checks for changes, validates local README links and rejects legacy browser key configuration. Browser tests cover concurrent tabs and local operation with third-party scripts blocked. Tests cover calendar boundaries, archival, streaks, countdowns, background timing, static file restrictions, proxy validation, provider failures and request limits. CI runs tests in Shanghai and New York time zones.
 
 Also verify typing without losing focus, reload persistence, task cycling, timer pause/reset, sketch retention, theme switching and mobile layout for UI changes. Live Firebase/Gemini calls require your own services; tests use a fake provider and do not validate external credentials.
 
@@ -183,11 +187,11 @@ Also verify typing without losing focus, reload persistence, task cycling, timer
 
 - Browser data is tied to the site's origin. Backup export is available; import and archive browsing in the UI are not yet implemented.
 - Sketches are session-only and are not cloud-synced. The recorded streak updates on task completion; it is not an activity history calendar.
-- External CDN/audio availability and storage permissions affect functionality.
+- Network availability affects optional cloud services and ambient audio. Browser storage permissions affect local saving.
 - [ ] Link anonymous accounts to permanent sign-in for cross-device access.
 - [ ] Add archive viewing and backup import.
 - [ ] Add an English app interface and editable study plans.
-- [ ] Introduce a bundled production build and broader automated UI coverage.
+- [ ] Extend automated UI coverage to more study workflows.
 
 ## Contributing
 
