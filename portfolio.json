@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "slug": "ielts",
+  "name": [
+    "IELTS Zen",
+    "IELTS Zen · 雅思禅"
+  ],
+  "brief": [
+    "Start today’s IELTS practice and revisit earlier answers when they’re due.",
+    "从今天的雅思练习开始，到期回来重做，对照上一次的答案。"
+  ],
+  "intro": [
+    "Try the Marie Curie reading card. Answer three questions, check them against the passage and save the evidence for one answer. Schedule a review three days later to compare your attempts.",
+    "试试「居里夫人」阅读卡。先做三道题，核对原文，给一道题写下依据。约三天后再做一次，对照两次答案。"
+  ],
+  "method": [
+    "The Today screen links to the next task and to Academic listening, reading, writing and speaking practice. Each saved attempt can have its own review date. The weekly report shows practice, notes and follow-up work across weeks.",
+    "从「今日」可进入当天任务，以及学术类听、读、写、说四科练习。每次作答都可约定复习日期，周报可以按周查看练习、笔记和后续复习。"
+  ],
+  "evidence": [
+    "Learning records are saved in the browser. To take them to a new device, export a JSON backup, preview its weeks and conflicts on the new device, then confirm the import.",
+    "学习记录默认保存在浏览器里。换设备时可导出 JSON 备份，在新设备预览涉及的周次和冲突，再确认导入。"
+  ],
+  "caption": [
+    "The Today dashboard, next review and four Academic practice cards.",
+    "今日任务、到期复习与四张学术类练习卡。"
+  ],
+  "primary": "https://xuzihao723.github.io/ielts-zen-app/",
+  "cta": [
+    "Try IELTS Zen (Chinese)",
+    "打开雅思禅"
+  ],
+  "proof": "README.md#your-first-study-session",
+  "image": "docs/images/dashboard.jpg",
+  "media": [
+    {
+      "path": "docs/images/dashboard.jpg",
+      "kind": "desktop",
+      "caption": [
+        "Today on desktop. Start the next task or revisit a due listening exercise.",
+        "桌面首页。开始今天的任务，或重做已到期的听力练习。"
+      ]
+    },
+    {
+      "path": "docs/images/planner.jpg",
+      "kind": "phone",
+      "caption": [
+        "The weekly plan on a phone. Open a task to see its notes and daily reflection.",
+        "手机周计划。打开当天任务，查看笔记与复盘。"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "label": [
+        "Weekly reports and backups",
+        "周报与备份恢复"
+      ],
+      "url": "https://github.com/xuzihao723/ielts-zen-app#weekly-reports-and-backups"
+    }
+  ],
+  "topics": [
+    "IELTS",
+    "Academic English",
+    "study planner",
+    "study tools",
+    "learning tools",
+    "spaced review",
+    "weekly report",
+    "exam prep",
+    "雅思",
+    "备考",
+    "学习工具",
+    "复练",
+    "错题重练",
+    "周报",
+    "学习记录"
+  ],
+  "updates": [
+    {
+      "id": "academic-practice-and-weekly-recovery",
+      "date": "2026-12-04",
+      "title": [
+        "Four-skill practice, scheduled reviews and weekly reports are live.",
+        "雅思禅上线四科练习、到期重练和学习周报。"
+      ],
+      "url": "https://github.com/xuzihao723/ielts-zen-app/actions/runs/47284633841"
+    }
+  ]
+}
