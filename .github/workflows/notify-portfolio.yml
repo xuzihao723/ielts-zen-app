@@ -1,27 +1,44 @@
 name: Notify portfolio after Pages publication
 
 on:
-  workflow_run:
-    workflows: ['pages build and deployment']
+  push:
     branches: [main]
-    types: [completed]
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  deployments: read
+
+concurrency:
+  group: portfolio-production-publication
+  cancel-in-progress: true
 
 jobs:
   notify:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
-      - name: Match the live manifest to the published revision
+      - name: Wait for this commit to reach GitHub Pages
         env:
-          SOURCE_REV: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/deployments"
+          for attempt in {1..60}; do
+            deployment=$(gh api "$endpoint?sha=$GITHUB_SHA&environment=github-pages&per_page=10" --jq 'first(.[] | select(.ref == "main") | .id) // empty')
+            if [[ -n "$deployment" ]]; then
+              state=$(gh api "$endpoint/$deployment/statuses?per_page=1" --jq '.[0].state // empty')
+              case "$state" in
+                success) exit 0 ;;
+                error|failure|inactive) echo "Pages deployment ended with $state." >&2; exit 1 ;;
+              esac
+            fi
+            sleep 8
+          done
+          echo 'Timed out waiting for the production Pages deployment.' >&2
+          exit 1
+      - name: Match the live manifest to the published revision
         shell: python
         run: |
           import json
@@ -29,16 +46,17 @@ jobs:
           import re
           import time
           from urllib.error import URLError
-          from urllib.request import urlopen
+          from urllib.request import Request, urlopen
 
-          sha = os.environ["SOURCE_REV"]
+          sha = os.environ["GITHUB_SHA"]
           if not re.fullmatch(r"[a-f0-9]{40}", sha):
               raise ValueError("Invalid publication revision")
           expected = f"https://raw.githubusercontent.com/xuzihao723/ielts-zen-app/{sha}/portfolio.json"
           live = f"https://xuzihao723.github.io/ielts-zen-app/portfolio.json?publication={sha}"
+          headers = {"User-Agent": "IELTS-Zen-Publication/1.0", "Accept": "application/json"}
           for attempt in range(8):
               try:
-                  with urlopen(expected, timeout=10) as source, urlopen(live, timeout=10) as deployed:
+                  with urlopen(Request(expected, headers=headers), timeout=10) as source, urlopen(Request(live, headers=headers), timeout=10) as deployed:
                       if json.load(source) == json.load(deployed):
                           break
               except (OSError, URLError, ValueError) as exc:
