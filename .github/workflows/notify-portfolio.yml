@@ -1,0 +1,54 @@
+name: Notify portfolio after Pages publication
+
+on:
+  workflow_run:
+    workflows: ['pages build and deployment']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Match the live manifest to the published revision
+        env:
+          SOURCE_REV: ${{ github.event.workflow_run.head_sha || github.sha }}
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import time
+          from urllib.error import URLError
+          from urllib.request import urlopen
+
+          sha = os.environ["SOURCE_REV"]
+          if not re.fullmatch(r"[a-f0-9]{40}", sha):
+              raise ValueError("Invalid publication revision")
+          expected = f"https://raw.githubusercontent.com/xuzihao723/ielts-zen-app/{sha}/portfolio.json"
+          live = f"https://xuzihao723.github.io/ielts-zen-app/portfolio.json?publication={sha}"
+          for attempt in range(8):
+              try:
+                  with urlopen(expected, timeout=10) as source, urlopen(live, timeout=10) as deployed:
+                      if json.load(source) == json.load(deployed):
+                          break
+              except (OSError, URLError, ValueError) as exc:
+                  print(f"Publication check {attempt + 1}: {type(exc).__name__}")
+              time.sleep(5)
+          else:
+              raise SystemExit("The production manifest does not match this revision.")
+      - name: Refresh the public portfolio
+        env:
+          PORTFOLIO_DEPLOY_HOOK: ${{ secrets.PORTFOLIO_DEPLOY_HOOK }}
+        run: |
+          test -n "$PORTFOLIO_DEPLOY_HOOK"
+          curl --fail --silent --show-error --retry 2 --max-time 25 --output /dev/null --request POST "$PORTFOLIO_DEPLOY_HOOK"

@@ -63,6 +63,8 @@
     "IELTS",
     "Academic English",
     "study planner",
+    "focus timer",
+    "study timer",
     "study tools",
     "learning tools",
     "spaced review",
@@ -70,6 +72,7 @@
     "exam prep",
     "雅思",
     "备考",
+    "专注计时",
     "学习工具",
     "复练",
     "错题重练",
@@ -81,7 +84,7 @@
       "id": "academic-practice-and-weekly-recovery",
       "date": "2026-12-04",
       "title": [
-        "Four-skill practice, scheduled reviews and weekly reports are live.",
+        "IELTS Zen adds four-skill practice, scheduled reviews and weekly reports.",
         "雅思禅上线四科练习、到期重练和学习周报。"
       ],
       "url": "https://github.com/xuzihao723/ielts-zen-app/actions/runs/47284633841"
